@@ -11,26 +11,39 @@ local plugins = {
 vim.schedule(function()
   vim.pack.add(plugins)
 
-  local opencode = require('codecompanion.adapters').extend('openai_compatible', {
-    env = { url = 'http://localhost:8330', api_key = 'opencode' },
-    schema = { model = { default = 'big-pickle' } },
-  })
-
-  local ollama = require('codecompanion.adapters').extend('openai_compatible', {
-    schema = { model = { default = 'qwen3:4b' } },
+  -- `opencode` is a built-in ACP adapter in CodeCompanion, so it must be
+  -- extended as an ACP adapter (not an `openai_compatible` HTTP one).
+  local opencode = require('codecompanion.adapters').extend('opencode', {
+    defaults = { model = 'opencode/big-pickle' },
   })
 
   local gemini = require('codecompanion.adapters').extend('gemini', {
     env = { api_key = os.getenv 'GEMINI_API_KEY' },
-    schema = { model = { default = 'gemini-2.5-flash' } },
+    schema = { model = { default = 'gemini-3.5-flash' } },
+  })
+
+  local llama = require('codecompanion.adapters').extend('openai_compatible', {
+    env = {
+      url = 'http://127.0.0.1:9090', -- replace with your llama.cpp instance
+      chat_url = '/v1/chat/completions',
+    },
+    handlers = {
+      parse_message_meta = function(self, data)
+        local extra = data.extra
+        if extra and extra.reasoning_content then
+          data.output.reasoning = { content = extra.reasoning_content }
+          if data.output.content == '' then data.output.content = nil end
+        end
+        return data
+      end,
+    },
   })
 
   require('codecompanion').setup {
-    adapters = { http = { opencode = opencode, ollama = ollama, gemini = gemini } },
-    strategies = {
+    adapters = { acp = { opencode = opencode }, http = { gemini = gemini, llama = llama } },
+    interactions = {
       chat = {
         adapter = 'opencode',
-        roles = { llm = '✨ Big Pickle' },
         slash_commands = {
           ['file'] = { callback = 'strategies.chat.slash_commands.file', opts = { provider = 'telescope', contains_code = true } },
           ['buffer'] = { callback = 'strategies.chat.slash_commands.buffer' },
@@ -43,7 +56,7 @@ vim.schedule(function()
     },
     display = {
       chat = {
-        window = { width = 0.35 },
+        window = { width = 0.40 },
       },
       action_palette = { width = 0.5, height = 0.3 },
     },
@@ -55,6 +68,7 @@ vim.schedule(function()
       history = {
         enabled = true,
         opts = {
+          title_generation_opts = { adapter = 'llama' },
           auto_save = false,
           chat_filter = function(chat_data) return chat_data.cwd == vim.fn.getcwd() end,
         },
