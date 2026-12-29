@@ -85,6 +85,38 @@ vim.keymap.set('n', '<leader>du', function() require('dap-view').open() end, { d
 
 local dap = require 'dap'
 
+-- "Debug mode": temporarily map single normal-mode keys to DAP actions while a session is active.
+-- See https://igorlfs.github.io/nvim-dap-view/debug-mode
+local debug_mode_keys = {
+  { 'o', dap.step_over, '[D]ebug: Step [O]ver' },
+  { 'i', dap.step_into, '[D]ebug: Step [I]nto' },
+  { 'q', dap.step_out, '[D]ebug: Step [O]ut' },
+  { 'c', dap.continue, '[D]ebug: [C]ontinue', nowait = true },
+  { 'C', dap.run_to_cursor, '[D]ebug: Run to [C]ursor' },
+}
+
+local function enable_debug_mode()
+  for _, key in ipairs(debug_mode_keys) do
+    vim.keymap.set('n', key[1], key[2], { nowait = key.nowait, desc = key[3] })
+  end
+end
+
+local function disable_debug_mode()
+  for _, key in ipairs(debug_mode_keys) do
+    vim.keymap.del('n', key[1])
+  end
+end
+
+dap.listeners.before.initialize['debug-mode-config'] = function()
+  if vim.tbl_count(dap.sessions()) == 1 then enable_debug_mode() end
+end
+
+for _, event in ipairs { 'event_terminated', 'disconnect' } do
+  dap.listeners.before[event]['debug-mode-config'] = function()
+    if vim.tbl_count(dap.sessions()) == 1 then disable_debug_mode() end
+  end
+end
+
 require('mason-nvim-dap').setup {
   -- Makes a best effort to setup the various debuggers with
   -- reasonable debug configurations
