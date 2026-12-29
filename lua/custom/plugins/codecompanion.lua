@@ -19,7 +19,11 @@ vim.schedule(function()
 
   local gemini = require('codecompanion.adapters').extend('gemini', {
     env = { api_key = os.getenv 'GEMINI_API_KEY' },
-    schema = { model = { default = 'gemini-3.5-flash' } },
+    schema = {
+      model = { default = 'gemini-3.5-flash' },
+      -- Keep auxiliary requests (chat titles/summaries) fast.
+      thinkingLevel = { default = 'low' },
+    },
   })
 
   local llama = require('codecompanion.adapters').extend('openai_compatible', {
@@ -68,7 +72,13 @@ vim.schedule(function()
       history = {
         enabled = true,
         opts = {
-          title_generation_opts = { adapter = 'llama' },
+          -- History titles/summaries require an HTTP adapter (ACP like `opencode`
+          -- isn't supported). Use `gemini` rather than the local `llama` server
+          -- on 127.0.0.1:9090, which may not be running.
+          title_generation_opts = { adapter = 'gemini', model = 'gemini-3.5-flash' },
+          summary = {
+            generation_opts = { adapter = 'gemini', model = 'gemini-3.5-flash' },
+          },
           auto_save = false,
           chat_filter = function(chat_data) return chat_data.cwd == vim.fn.getcwd() end,
         },
