@@ -156,25 +156,35 @@ local exts = {
   'svelte',
 }
 
-dap.adapters['pwa-node'] = {
-  type = 'server',
-  host = 'localhost',
-  port = '${port}',
-  executable = {
-    command = 'js-debug-adapter',
-    args = { '${port}' },
-  },
+-- Allocate a free IPv4 port and start js-debug-adapter bound to that exact host,
+-- so nvim-dap's 127.0.0.1 connection never hits an IPv6 (::1) / IPv4 (127.0.0.1) mismatch.
+local function js_debug_adapter(callback)
+  local uv = vim.uv or vim.loop
+  local tcp = assert(uv.new_tcp(), 'Could not create TCP socket')
+  tcp:bind('127.0.0.1', 0)
+  local port = tcp:getsockname().port
+  tcp:shutdown()
+  tcp:close()
+
+  callback {
+    type = 'server',
+    host = '127.0.0.1',
+    port = port,
+    executable = {
+      command = 'js-debug-adapter',
+      args = { tostring(port), '127.0.0.1' },
+    },
+  }
+end
+
+dap.adapters['pwa-node'] = js_debug_adapter
+
+dap.adapters['debugpy'] = {
+  type = 'executable',
+  command = 'debugpy',
 }
 
-dap.adapters['pwa-chrome'] = {
-  type = 'server',
-  host = 'localhost',
-  port = '${port}',
-  executable = {
-    command = 'js-debug-adapter',
-    args = { '${port}' },
-  },
-}
+dap.adapters['pwa-chrome'] = js_debug_adapter
 
 dap.adapters.nlua = function(callback, config) callback { type = 'server', host = config.host or '127.0.0.1', port = config.port or 8086 } end
 
@@ -183,6 +193,26 @@ dap.configurations.lua = {
     type = 'nlua',
     request = 'attach',
     name = 'Attach to running neovim instance',
+  },
+}
+
+dap.configurations.python = {
+  {
+    type = 'python',
+    request = 'launch',
+    name = 'Launch file',
+    program = '${file}',
+    cwd = vim.fn.getcwd(),
+  },
+  {
+    type = 'python',
+    request = 'attach',
+    name = 'Attach to bootdev-server',
+    processId = require('dap.utils').pick_process,
+    -- connect = function()
+    --   local port = tonumber(vim.fn.input 'Port [8765]: ') or 8765
+    --   return { port = port }
+    -- end,
   },
 }
 
@@ -195,6 +225,7 @@ for _, ext in ipairs(exts) do
       program = '${file}',
       cwd = vim.fn.getcwd(),
       sourceMaps = true,
+      outFiles = { '${workspaceFolder}/**/*.js', '!**/node_modules/**' },
       protocol = 'inspector',
       repl_lang = 'javascript',
       console = 'integratedTerminal',
@@ -202,6 +233,73 @@ for _, ext in ipairs(exts) do
         '${workspaceFolder}/**',
         '!**/node_modules/**',
       },
+      skipFiles = { '<node_internals>/**', 'node_modules/**' },
+    },
+    {
+      type = 'pwa-node',
+      request = 'launch',
+      name = 'Launch Node/Express Program',
+      program = function() return vim.fn.input('Path to entry file: ', vim.fn.getcwd() .. '/', 'file') end,
+      cwd = '${workspaceFolder}',
+      sourceMaps = true,
+      outFiles = { '${workspaceFolder}/**/*.js', '!**/node_modules/**' },
+      protocol = 'inspector',
+      console = 'integratedTerminal',
+      resolveSourceMapLocations = {
+        '${workspaceFolder}/**',
+        '!**/node_modules/**',
+      },
+      skipFiles = { '<node_internals>/**', 'node_modules/**' },
+    },
+    {
+      type = 'pwa-node',
+      request = 'launch',
+      name = 'Launch via npm script',
+      runtimeExecutable = 'npm',
+      runtimeArgs = function()
+        local script = vim.fn.input('npm script: ', 'dev')
+        return { 'run', script }
+      end,
+      cwd = '${workspaceFolder}',
+      console = 'integratedTerminal',
+      sourceMaps = true,
+      outFiles = { '${workspaceFolder}/**/*.js', '!**/node_modules/**' },
+      autoAttachChildProcesses = true, -- useful for nodemon/tsx watchers
+      resolveSourceMapLocations = {
+        '${workspaceFolder}/**',
+        '!**/node_modules/**',
+      },
+      skipFiles = { '<node_internals>/**', 'node_modules/**' },
+    },
+    {
+      type = 'pwa-node',
+      request = 'attach',
+      name = 'Attach to Node Process',
+      processId = require('dap.utils').pick_process,
+      cwd = '${workspaceFolder}',
+      sourceMaps = true,
+      outFiles = { '${workspaceFolder}/**/*.js', '!**/node_modules/**' },
+      resolveSourceMapLocations = {
+        '${workspaceFolder}/**',
+        '!**/node_modules/**',
+      },
+      skipFiles = { '<node_internals>/**', 'node_modules/**' },
+    },
+    {
+      type = 'pwa-node',
+      request = 'attach',
+      name = 'Attach to Node Port',
+      port = function() return tonumber(vim.fn.input 'Debug port [9229]: ') or 9229 end,
+      address = 'localhost',
+      cwd = '${workspaceFolder}',
+      sourceMaps = true,
+      outFiles = { '${workspaceFolder}/**/*.js', '!**/node_modules/**' },
+      restart = true,
+      resolveSourceMapLocations = {
+        '${workspaceFolder}/**',
+        '!**/node_modules/**',
+      },
+      skipFiles = { '<node_internals>/**', 'node_modules/**' },
     },
   }
 end
